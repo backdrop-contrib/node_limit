@@ -115,9 +115,10 @@ function node_limit_userofrole_node_limit_element_validate($element) {
  */
 function node_limit_userofrole_node_limit_save($lid, $applies, $element) {
   if ($applies) {
-    // In the clone context, $element is an array containing the machine name and the role label.
+    // In the clone context, $element is an array containing the role machine
+    // name and the role label.
     if (is_array($element)) {
-      $element = $element['machine_name'];
+      $element = $element['name'];
     }
 
     try {

@@ -41,15 +41,11 @@ function node_limit_type_schema() {
  */
 function node_limit_type_install() {
   foreach (node_type_get_types() as $type) {
-    // Use the config for the Node.
+    // Seed empty per-type custom message/redirect values on the node type
+    // config. These are populated from the Node Limit settings form.
     $config = config('node.type.' . $type->type);
-
-    // Set the initial default values for the callback and arguments used be each type in hook_menu().
-    // @TODO: Updating this only on install seems...shortsighted.
     $config->set('settings.limit_custom_message', '');
-    $type_url_str = str_replace('_', '-', $type->type);
-    $config->set('settings.limit_access_callback', 'node/add/' . $type_url_str);
-    $config->set('settings.limit_access_arguments', 'node/add/' . $type_url_str); // @TODO: Arguments to be added to the URL? Check this.
+    $config->set('settings.limit_redirect', '');
     $config->save();
   }
 }
@@ -59,12 +55,26 @@ function node_limit_type_install() {
  */
 function node_limit_type_uninstall() {
   foreach (node_type_get_types() as $type) {
-    // Use the config for the Node.
+    // Clear the Node Limit settings from the node type config.
     $config = config('node.type.' . $type->type);
-    // Clear the Node Limit settings from the Node config.
     $config->clear('settings.limit_custom_message');
+    $config->clear('settings.limit_redirect');
+    $config->save();
+  }
+}
+
+/**
+ * Remove obsolete access-callback config and seed the redirect setting.
+ */
+function node_limit_type_update_1000() {
+  foreach (node_type_get_types() as $type) {
+    $config = config('node.type.' . $type->type);
+    // These keys backed a broken access mechanism that has been removed.
     $config->clear('settings.limit_access_callback');
     $config->clear('settings.limit_access_arguments');
+    if ($config->get('settings.limit_redirect') === NULL) {
+      $config->set('settings.limit_redirect', '');
+    }
     $config->save();
   }
 }

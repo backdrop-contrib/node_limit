@@ -321,12 +321,12 @@ function node_limit_settings_form($form, &$form_state) {
         '#type'  => 'textarea',
         '#title' => t('Message'),
         '#rows'  => 2,
-        '#default_value' => $type->settings['limit_custom_message'],
+        '#default_value' => isset($type->settings['limit_custom_message']) ? $type->settings['limit_custom_message'] : '',
       );
       $form['custom_msg']['node_limit_settings_' . $type->type]['redirect_' . $type->type] = array(
         '#type'  => 'textfield',
         '#title' => t('Redirect path'),
-        '#default_value' => $type->settings['limit_access_callback'] // $settings['redirect_' . $type->type],
+        '#default_value' => isset($type->settings['limit_redirect']) ? $type->settings['limit_redirect'] : '',
       );
     }
   }
@@ -363,23 +363,26 @@ function node_limit_settings_form_validate($form, &$form_state) {
  */
 function node_limit_settings_form_submit($form, &$form_state) {
   $values = $form_state['values'];
-  // dpm($values);
 
   $node_limit_config = config('node_limit.settings');
+
   // Update the module global settings.
-  if (isset($value['node_limit_global_msg'])) {
-    $node_limit_config->set('node_limit_global_msg', $value['node_limit_global_msg']);
-  }
-  if (isset($value['node_limit_global_redirect'])) {
-    $node_limit_config->set('node_limit_global_redirect', $value['node_limit_global_redirect']);
-  }
-  if (isset($value['custom_msg_activate'])) {
-    $node_limit_config->set('custom_msg_by_type', $value['custom_msg_activate']);
+  $node_limit_config->set('node_limit_global_msg', $values['node_limit_global_msg']);
+  $node_limit_config->set('node_limit_global_redirect', $values['node_limit_global_redirect']);
+
+  // Per-content-type custom messages are only present when node_limit_type is
+  // enabled and the form rendered those fields.
+  if (isset($values['custom_msg_activate'])) {
+    $node_limit_config->set('custom_msg_by_type', $values['custom_msg_activate']);
     foreach (node_type_get_types() as $type) {
-      config_set('node.type.' . $type->type, 'settings.limit_custom_message', $values['node_limit_settings_' . $type->type]['message_' . $type->type]);
-      config_set('node.type.' . $type->type, 'settings.limit_redirect', $values['node_limit_settings_' . $type->type]['redirect_' . $type->type]);
+      $key = 'node_limit_settings_' . $type->type;
+      if (isset($values[$key])) {
+        config_set('node.type.' . $type->type, 'settings.limit_custom_message', $values[$key]['message_' . $type->type]);
+        config_set('node.type.' . $type->type, 'settings.limit_redirect', $values[$key]['redirect_' . $type->type]);
+      }
     }
   }
+
   $node_limit_config->save();
   backdrop_set_message(t('The settings have been updated and saved.'));
 }

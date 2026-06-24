@@ -34,13 +34,14 @@ function node_limit_interval_node_limit_sql($lid, SelectQuery $select) {
     return;
   }
 
-  if ($limit['node_limit_interval'] != NODE_LIMIT_INTERVAL_MONTHS) {
+  if ($limit['node_limit_interval']['unit'] != NODE_LIMIT_INTERVAL_MONTHS) {
     $interval = floatval($limit['node_limit_interval']['interval']) *
                 intval($limit['node_limit_interval']['unit']);
   }
   else {
-    $then = mktime(date('H'), date('i'), date('s'), date('n') -floatval($limit['node_limit_interval']['interval']));
-    $now = mktime();
+    // Months vary in length, so calculate the offset from the current date.
+    $then = mktime(date('H'), date('i'), date('s'), date('n') - floatval($limit['node_limit_interval']['interval']), date('j'), date('Y'));
+    $now = time();
     $interval = $now - $then;
   }
   $select->where('created + :interval >= :reference', array(':interval' => $interval, ':reference' => REQUEST_TIME));

@@ -5,6 +5,3 @@ backdrop = 1.x
 type = module
 
 dependencies[] = node_limit
-
-files[] = node_limit_interval.install
-files[] = node_limit_interval.module

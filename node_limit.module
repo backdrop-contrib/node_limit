@@ -19,7 +19,7 @@ if (!defined("NODE_LIMIT_NO_LIMIT")) {
  * Implements hook_config_info().
  */
 function node_limit_config_info() {
-  $prefixes['node_limit.node_limit.settings'] = array(
+  $prefixes['node_limit.settings'] = array(
     'label' => t('Settings for Node Limit'),
     'group' => t('Node Limit'),
   );
@@ -109,14 +109,11 @@ function node_limit_menu() {
  * Implements hook_menu_alter().
  */
 function node_limit_menu_alter(&$items) {
-  $config = config('node_limit.settings');
   node_type_cache_reset();
   foreach (node_type_get_types() as $type) {
     $type_url_str = str_replace('_', '-', $type->type);
-    // Saving old access callbacks to allow other modules to define their own
-
-    $config->set('node_limit_' . $type->type . '_access_callback', $items['node/add/' . $type_url_str]['access callback']);
-    $config->set('node_limit_' . $type->type . '_access_arguments', $items['node/add/' . $type_url_str]['access arguments']);
+    // Wrap the node/add/TYPE access check with node_limit_access(), which still
+    // honours the core node access system but additionally enforces the limit.
     $items['node/add/' . $type_url_str]['access callback'] = 'node_limit_access';
     $items['node/add/' . $type_url_str]['access arguments'] = array($type->type);
   }
@@ -171,7 +168,6 @@ function _node_limit_add_access() {
  */
 function node_limit_access($type, $context = '', $account = NULL) {
   global $user;
-  $config = config('node.type.' . $type);
 
   if (empty($account)) {
     $account = $user;
@@ -186,11 +182,12 @@ function node_limit_access($type, $context = '', $account = NULL) {
     $node->uid = $account->uid;
     $node->type = $type;
 
-    // These are, by default, set in the node_limit_install().
-    $oldCallback  = $config->get('settings.limit_access_callback');
-    $oldArguments = $config->get('settings.limit_access_arguments');
-    $oldAccess = !function_exists($oldCallback) || call_user_func_array($oldCallback, $oldArguments);
-    $access[$account->uid][$type] = !_node_limit_violates_limit($node, $context) && $oldAccess;
+    // node_limit must never grant access the user would not otherwise have: it
+    // only further restricts content creation. Defer to the core node access
+    // system (which other modules such as content_access plug into) for the
+    // base permission check, then layer the limit check on top. (Issue #3.)
+    $core_access = node_access('create', $type, $account);
+    $access[$account->uid][$type] = $core_access && !_node_limit_violates_limit($node, $context);
   }
 
   return $access[$account->uid][$type];
@@ -226,7 +223,7 @@ function node_limit_node_prepare($node) {
     // Avoid redirection loop if there is just one content type
     $count = 0;
     foreach (node_type_get_types() as $type) {
-      if (node_limit_access($type->name)) {
+      if (node_limit_access($type->type)) {
         $count++;
       }
     }
@@ -408,7 +405,7 @@ function node_limit_load($lid) {
     ->condition('lid', $lid)
     ->execute()
     ->fetchAssoc();
-  if ($info['lid'] == $lid && intval($lid) >= 0) {
+  if (!empty($info) && $info['lid'] == $lid && intval($lid) >= 0) {
     // Load up the information from the other modules.
     $res = module_invoke_all('node_limit_load', $lid);
     return array_merge($info, $res);
@@ -485,38 +482,38 @@ function node_limit_save($limit) {
 
 function node_limit_message($nodetype) {
   $config = config('node_limit.settings');
-  // Check if enabled custom message option.
-  $custom_message = $config->get('custom_msg');
 
-  // @TODO: Change logic so that if the custom message has value, make the settings.
+  $placeholders = array(
+    '[node_limit:type_title]' => check_plain($nodetype->name),
+    '[node_limit:type_name]' => $nodetype->type,
+  );
 
-  if ($custom_message) {
-    // Get settings of node type.
-    $settings = $config->get('node_limit_settings_' . $nodetype->type);
-    // Get redirect path.
-    $redirect_path = $settings['redirect_' . $nodetype->type];
-    // Format text.
-    $text = t($settings['message_' . $nodetype->type], array(
-      '[node_limit:type_title]' => check_plain($nodetype->name),
-      '[node_limit:type_name]' => $nodetype->type,
-    ));
+  $text = '';
+  $redirect_path = '';
+
+  // When per-content-type messages are enabled, use the message and redirect
+  // stored on the node type's own configuration.
+  if ($config->get('custom_msg_by_type')) {
+    $type_config = config('node.type.' . $nodetype->type);
+    $text = $type_config->get('settings.limit_custom_message');
+    $redirect_path = $type_config->get('settings.limit_redirect');
   }
-  else {
-    // Get global text message and redirect.
+
+  // Fall back to the global message/redirect when no custom message applies.
+  if (empty($text)) {
     $text = $config->get('node_limit_global_msg');
-    $redirect_path = $config->get('node_limit_global_redirect', NULL);
-    // Format text.
-    $text = t($text, array(
-      '[node_limit:type_title]' => check_plain($nodetype->name),
-      '[node_limit:type_name]' => $nodetype->type,
-    ));
+    $redirect_path = $config->get('node_limit_global_redirect');
   }
+
+  // The message text is admin-supplied configuration, so substitute the
+  // placeholders directly rather than passing it through t().
+  $text = strtr((string) $text, $placeholders);
 
   // Display message for user.
   backdrop_set_message($text, 'error');
 
   // Redirect user if a redirect path exists.
-  if ($redirect_path != NULL) {
+  if (!empty($redirect_path)) {
     backdrop_goto($redirect_path);
   }
 }
